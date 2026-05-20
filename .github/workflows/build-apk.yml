@@ -1,0 +1,61 @@
+name: Build llmedge Text Image Video APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip
+          yes | sdkmanager --licenses || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
+
+      - name: Clone repositories
+        run: |
+          git clone --depth 1 https://github.com/Aatricks/llmedge.git llmedge-main
+          git clone --depth 1 https://github.com/Aatricks/llmedge-examples.git llmedge-examples-main
+
+      - name: Apply patch
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+          root = Path(".")
+          examples = root / "llmedge-examples-main"
+          settings = examples / "settings.gradle.kts"
+          text = settings.read_text()
+          text = text.replace('includeBuild("..")', 'includeBuild("../llmedge-main")')
+          settings.write_text(text)
+          PY
+
+      - name: Build APK
+        run: |
+          cd llmedge-examples-main
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: llmedge-examples-main/app/build/outputs/apk/debug/*.apk
